@@ -1,0 +1,6 @@
+{
+  "name": "Pelayanan Mahasiswa",
+  "description": "Website pencatatan dan pengelolaan pelayanan akademik mahasiswa terhubung langsung dengan Google Sheets sebagai database.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
