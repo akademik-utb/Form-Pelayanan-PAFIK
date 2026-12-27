@@ -53,15 +53,15 @@ export function SignedOutLanding({
             <div className="flex items-start gap-3">
               <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-blue-800" aria-hidden="true" />
               <p className="text-sm text-slate-700">
-                <span className="font-semibold text-slate-900">Database Google Sheets</span>{' '}
-                — buat spreadsheet baru secara instan atau hubungkan spreadsheet yang sudah ada.
+                <span className="font-semibold text-slate-900">Database Google Sheets terpusat</span>{' '}
+                — setelah masuk, aplikasi langsung terhubung ke spreadsheet database pelayanan bersama di semua perangkat.
               </p>
             </div>
             <div className="flex items-start gap-3">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-blue-800" aria-hidden="true" />
               <p className="text-sm text-slate-700">
                 <span className="font-semibold text-slate-900">Akses aman dengan izin Anda</span>{' '}
-                — aplikasi hanya membaca dan memperbarui file Google Sheets serta Google Drive setelah Anda masuk.
+                — aplikasi membaca dan memperbarui data Google Sheets setelah Anda masuk menggunakan akun yang memiliki akses.
               </p>
             </div>
           </div>

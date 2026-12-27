@@ -104,12 +104,6 @@ export interface SpreadsheetConnection {
   sheetName: string;
 }
 
-export interface DriveSpreadsheetFile {
-  id: string;
-  name: string;
-  modifiedTime?: string;
-}
-
 export type AppView = 'overview' | 'form' | 'records' | 'sheet';
 
 export interface ConfirmDialogState {

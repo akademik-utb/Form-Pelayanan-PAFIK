@@ -23,9 +23,10 @@ import {
 } from './lib/firebaseAuth';
 import {
   appendServiceRecord,
-  CONNECTION_STORAGE_KEY,
   deleteServiceRecord,
   fetchServiceRecords,
+  FIXED_SPREADSHEET_ID,
+  getSpreadsheetMetadata,
   UnauthorizedError,
   updateServiceRecord,
 } from './lib/sheetsApi';
@@ -34,6 +35,7 @@ import {
   ConfirmDialogState,
   NewServicePayload,
   ServiceRecord,
+  SheetTabInfo,
   SpreadsheetConnection,
   UpdateServicePayload,
 } from './types/service';
@@ -46,48 +48,11 @@ import { OverviewView } from './components/OverviewView';
 import { RecordDetailModal } from './components/RecordDetailModal';
 import { ConfirmModal } from './components/ConfirmModal';
 
-function loadSavedConnection(): SpreadsheetConnection | null {
-  try {
-    const raw = window.localStorage.getItem(CONNECTION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SpreadsheetConnection>;
-    if (
-      parsed &&
-      typeof parsed.spreadsheetId === 'string' &&
-      parsed.spreadsheetId &&
-      typeof parsed.sheetName === 'string' &&
-      parsed.sheetName
-    ) {
-      return {
-        spreadsheetId: parsed.spreadsheetId,
-        spreadsheetTitle: parsed.spreadsheetTitle ?? 'Google Spreadsheet',
-        sheetId: typeof parsed.sheetId === 'number' ? parsed.sheetId : 0,
-        sheetName: parsed.sheetName,
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveConnection(conn: SpreadsheetConnection | null): void {
-  try {
-    if (!conn) {
-      window.localStorage.removeItem(CONNECTION_STORAGE_KEY);
-    } else {
-      window.localStorage.setItem(CONNECTION_STORAGE_KEY, JSON.stringify(conn));
-    }
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
 const VIEW_LABELS: Record<AppView, string> = {
   overview: 'Ringkasan',
   form: 'Input Pelayanan',
   records: 'Data Pelayanan',
-  sheet: 'Pengaturan Sheet',
+  sheet: 'Info Spreadsheet',
 };
 
 export default function App() {
@@ -99,13 +64,11 @@ export default function App() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  // Workspace state
-  const [connection, setConnection] = useState<SpreadsheetConnection | null>(() =>
-    loadSavedConnection()
-  );
-  const [activeView, setActiveView] = useState<AppView>(() =>
-    loadSavedConnection() ? 'form' : 'sheet'
-  );
+  // Fixed spreadsheet state (no localStorage dependency)
+  const [connection, setConnection] = useState<SpreadsheetConnection | null>(null);
+  const [availableTabs, setAvailableTabs] = useState<SheetTabInfo[]>([]);
+  const [isConnectingSheet, setIsConnectingSheet] = useState(false);
+  const [activeView, setActiveView] = useState<AppView>('form');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Live spreadsheet data
@@ -136,6 +99,9 @@ export default function App() {
     clearAccessToken();
     setToken(null);
     setUser(null);
+    setConnection(null);
+    setAvailableTabs([]);
+    setRecords([]);
     setNeedsAuth(true);
     setAuthNotice('Sesi akses Google telah berakhir. Silakan masuk kembali untuk melanjutkan.');
   }, []);
@@ -151,6 +117,9 @@ export default function App() {
       () => {
         setUser(null);
         setToken(null);
+        setConnection(null);
+        setAvailableTabs([]);
+        setRecords([]);
         setNeedsAuth(true);
         setIsCheckingAuth(false);
       }
@@ -191,29 +160,74 @@ export default function App() {
     [token, connection, handleUnauthorized]
   );
 
-  // Load spreadsheet rows when authenticated and connected
+  // Connect automatically to FIXED_SPREADSHEET_ID immediately after sign-in
+  const connectFixedSpreadsheet = useCallback(
+    async (overrideToken?: string) => {
+      const activeToken = overrideToken ?? token;
+      if (!activeToken) return;
+
+      setIsConnectingSheet(true);
+      setDataError(null);
+      try {
+        const meta = await getSpreadsheetMetadata(activeToken, FIXED_SPREADSHEET_ID);
+        if (meta.sheets.length === 0) {
+          throw new Error('Spreadsheet tidak memiliki tab sheet yang tersedia.');
+        }
+
+        // Prefer a tab named "Data Pelayanan" if present, otherwise use the first actual tab
+        const preferredTab =
+          meta.sheets.find((s) => s.title.trim().toLowerCase() === 'data pelayanan') ??
+          meta.sheets[0];
+
+        const nextConn: SpreadsheetConnection = {
+          spreadsheetId: meta.spreadsheetId,
+          spreadsheetTitle: meta.title,
+          sheetId: preferredTab.sheetId,
+          sheetName: preferredTab.title,
+        };
+
+        setAvailableTabs(meta.sheets);
+        setConnection(nextConn);
+        await refreshRecords(activeToken, nextConn);
+      } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          handleUnauthorized();
+          return;
+        }
+        setConnection(null);
+        setAvailableTabs([]);
+        setRecords([]);
+        setDataError(
+          err instanceof Error
+            ? err.message
+            : `Tidak dapat mengakses spreadsheet (${FIXED_SPREADSHEET_ID}). Pastikan akun Google Anda memiliki izin edit.`
+        );
+      } finally {
+        setIsConnectingSheet(false);
+      }
+    },
+    [token, handleUnauthorized, refreshRecords]
+  );
+
+  // Automatically connect and fetch spreadsheet rows when authenticated
   useEffect(() => {
-    if (!needsAuth && token && connection) {
-      void refreshRecords(token, connection);
+    if (!needsAuth && token && !connection && !isConnectingSheet && !dataError) {
+      void connectFixedSpreadsheet(token);
     }
-  }, [needsAuth, token, connection, refreshRecords]);
+  }, [needsAuth, token, connection, isConnectingSheet, dataError, connectFixedSpreadsheet]);
 
   const handleLogin = async () => {
     setIsLoggingIn(true);
     setAuthNotice(null);
+    setDataError(null);
     try {
       const result = await googleSignIn();
       if (result) {
         setUser(result.user);
         setToken(result.accessToken);
         setNeedsAuth(false);
-        const saved = loadSavedConnection();
-        if (saved) {
-          setConnection(saved);
-          setActiveView('form');
-        } else {
-          setActiveView('sheet');
-        }
+        setActiveView('form');
+        void connectFixedSpreadsheet(result.accessToken);
       }
     } catch (err) {
       console.error('Login gagal:', err);
@@ -229,27 +243,27 @@ export default function App() {
     await logout();
     setUser(null);
     setToken(null);
+    setConnection(null);
+    setAvailableTabs([]);
     setRecords([]);
+    setDataError(null);
     setNeedsAuth(true);
     setAuthNotice(null);
     setSelectedRecord(null);
     setConfirmDialog(null);
   };
 
-  const handleSelectConnection = (conn: SpreadsheetConnection) => {
-    setConnection(conn);
-    saveConnection(conn);
-    setActiveView('form');
+  const handleSelectTab = (tab: SheetTabInfo) => {
+    if (!connection || !token) return;
+    const nextConn: SpreadsheetConnection = {
+      ...connection,
+      sheetId: tab.sheetId,
+      sheetName: tab.title,
+    };
+    setConnection(nextConn);
     setRecords([]);
-    setDataError(null);
-  };
-
-  const handleDisconnect = () => {
-    setConnection(null);
-    saveConnection(null);
-    setRecords([]);
-    setDataError(null);
-    setActiveView('sheet');
+    void refreshRecords(token, nextConn);
+    notify('success', `Beralih ke tab "${tab.title}".`);
   };
 
   const existingTicketIds = useMemo(
@@ -477,7 +491,7 @@ export default function App() {
     { id: 'overview', label: 'Ringkasan', Icon: LayoutDashboard, requiresConnection: true },
     { id: 'form', label: 'Input Pelayanan', Icon: ClipboardEdit, requiresConnection: true },
     { id: 'records', label: 'Data Pelayanan', Icon: TableProperties, requiresConnection: true },
-    { id: 'sheet', label: 'Pengaturan Sheet', Icon: FileSpreadsheet },
+    { id: 'sheet', label: 'Info Spreadsheet', Icon: FileSpreadsheet },
   ];
 
   const userInitial = (user.displayName || user.email || 'U')
@@ -574,13 +588,18 @@ export default function App() {
                 Tab: {connection.sheetName}
               </p>
             </button>
+          ) : isConnectingSheet ? (
+            <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" aria-hidden="true" />
+              Menghubungkan spreadsheet...
+            </div>
           ) : (
             <button
               type="button"
-              onClick={() => navigate('sheet')}
-              className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-left text-xs font-medium text-amber-900"
+              onClick={() => void connectFixedSpreadsheet()}
+              className="w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-left text-xs font-medium text-red-900 hover:bg-red-100"
             >
-              Belum terhubung ke spreadsheet
+              Gagal terhubung · Coba lagi
             </button>
           )}
 
@@ -618,7 +637,7 @@ export default function App() {
 
       {/* Main layout column */}
       <div className="lg:pl-64">
-        {/* Top bar (single row, compact height) */}
+        {/* Top bar */}
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-sm sm:px-6 lg:px-8">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -702,27 +721,38 @@ export default function App() {
             </div>
           )}
 
-          {/* Persistent fetch error banner with retry */}
-          {dataError && connection && (
+          {/* Persistent fetch/access error banner with retry */}
+          {dataError && (
             <div
               role="alert"
               className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
             >
-              <div className="flex items-center gap-2.5">
-                <AlertCircle className="h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
-                <span>{dataError}</span>
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="font-medium">{dataError}</p>
+                  {!connection && (
+                    <p className="mt-1 text-xs text-red-800">
+                      Pastikan spreadsheet dengan ID{' '}
+                      <span className="font-mono">{FIXED_SPREADSHEET_ID}</span> telah dibagikan
+                      dengan akses Editor ke akun <span className="font-medium">{user.email}</span>.
+                    </p>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => void refreshRecords()}
-                className="whitespace-nowrap shrink-0 rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-semibold text-red-800 hover:bg-red-100"
+                onClick={() =>
+                  void (connection ? refreshRecords() : connectFixedSpreadsheet())
+                }
+                className="whitespace-nowrap shrink-0 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
               >
                 Coba Lagi
               </button>
             </div>
           )}
 
-          {/* Header warning outside Settings view */}
+          {/* Header warning outside Info Spreadsheet view */}
           {connection && !hasExpectedHeaders && activeView !== 'sheet' && !isLoadingRecords && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
               <span>
@@ -733,21 +763,33 @@ export default function App() {
                 onClick={() => navigate('sheet')}
                 className="whitespace-nowrap shrink-0 rounded-md bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
               >
-                Atur di Pengaturan Sheet
+                Atur di Info Spreadsheet
               </button>
             </div>
           )}
 
-          {/* Routed views */}
-          {activeView === 'sheet' || !connection ? (
+          {/* Connecting state */}
+          {!connection && isConnectingSheet ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white px-6 py-20 text-center">
+              <Loader2 className="h-7 w-7 animate-spin text-blue-700" aria-hidden="true" />
+              <p className="mt-4 font-display text-base font-semibold text-slate-900">
+                Menghubungkan ke Google Sheets
+              </p>
+              <p className="mt-1 font-mono text-xs text-slate-500">
+                {FIXED_SPREADSHEET_ID}
+              </p>
+            </div>
+          ) : activeView === 'sheet' || !connection ? (
             <SheetSetupView
               token={token}
               connection={connection}
+              availableTabs={availableTabs}
               recordCount={records.length}
               hasExpectedHeaders={hasExpectedHeaders}
-              onSelectConnection={handleSelectConnection}
-              onDisconnect={handleDisconnect}
+              isLoading={isConnectingSheet || isLoadingRecords}
+              onSelectTab={handleSelectTab}
               onRefreshData={() => refreshRecords()}
+              onReconnect={() => connectFixedSpreadsheet()}
               onUnauthorized={handleUnauthorized}
               onRequestConfirm={setConfirmDialog}
               onNotify={notify}
