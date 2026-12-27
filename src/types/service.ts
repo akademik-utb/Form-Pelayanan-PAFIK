@@ -45,6 +45,115 @@ export const SHEET_HEADERS = [
   'Tanggal & Jam Selesai',
 ] as const;
 
+export const NOTE_HEADERS = [
+  'ID Note',
+  'Tanggal & Jam',
+  'User',
+  'Judul',
+  'Isi Note',
+  'Disematkan',
+] as const;
+
+export interface SharedNote {
+  /** 1-indexed row number inside the Notes sheet tab (header is row 1) */
+  rowNumber: number;
+  idNote: string;
+  waktuDibuat: string;
+  user: string;
+  judul: string;
+  isiNote: string;
+  disematkan: boolean;
+}
+
+export interface NewNotePayload {
+  idNote: string;
+  waktuDibuat: string;
+  user: string;
+  judul: string;
+  isiNote: string;
+  disematkan: boolean;
+}
+
+export interface UpdateNotePayload {
+  user: string;
+  judul: string;
+  isiNote: string;
+  disematkan: boolean;
+}
+
+export type TaskStatus = 'Belum Mulai' | 'Dikerjakan' | 'Menunggu Review' | 'Selesai';
+export type TaskPriority = 'Rendah' | 'Sedang' | 'Tinggi';
+
+export const TASK_STATUS_OPTIONS: TaskStatus[] = [
+  'Belum Mulai',
+  'Dikerjakan',
+  'Menunggu Review',
+  'Selesai',
+];
+
+export const TASK_PRIORITY_OPTIONS: TaskPriority[] = [
+  'Rendah',
+  'Sedang',
+  'Tinggi',
+];
+
+export const TASK_HEADERS = [
+  'ID Tugas',
+  'Nama Tugas',
+  'Deskripsi',
+  'PIC',
+  'Prioritas',
+  'Tanggal Mulai',
+  'Tanggal Selesai',
+  'Status',
+  'Progress (%)',
+  'Catatan Kerja',
+  'Terakhir Diperbarui',
+] as const;
+
+export interface TeamTask {
+  /** 1-indexed row number inside the Timeline Tugas tab (header is row 1) */
+  rowNumber: number;
+  idTugas: string;
+  namaTugas: string;
+  deskripsi: string;
+  pic: string;
+  prioritas: TaskPriority;
+  tanggalMulai: string; // YYYY-MM-DD
+  tanggalSelesai: string; // YYYY-MM-DD
+  status: TaskStatus;
+  progress: number; // 0..100
+  catatanKerja: string;
+  terakhirDiperbarui: string;
+}
+
+export interface NewTaskPayload {
+  idTugas: string;
+  namaTugas: string;
+  deskripsi: string;
+  pic: string;
+  prioritas: TaskPriority;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  status: TaskStatus;
+  progress: number;
+  catatanKerja: string;
+  terakhirDiperbarui: string;
+}
+
+export interface UpdateTaskPayload {
+  namaTugas: string;
+  deskripsi: string;
+  pic: string;
+  prioritas: TaskPriority;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  status: TaskStatus;
+  progress: number;
+  catatanKerja: string;
+  terakhirDiperbarui: string;
+}
+
 export interface ServiceRecord {
   /** 1-indexed row number inside Google Sheets (header is row 1) */
   rowNumber: number;
@@ -104,7 +213,7 @@ export interface SpreadsheetConnection {
   sheetName: string;
 }
 
-export type AppView = 'overview' | 'form' | 'records' | 'sheet';
+export type AppView = 'home' | 'overview' | 'form' | 'records' | 'tasks' | 'sheet';
 
 export interface ConfirmDialogState {
   title: string;

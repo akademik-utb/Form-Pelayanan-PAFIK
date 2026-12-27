@@ -16,6 +16,7 @@ import {
   initializeSheetHeaders,
   UnauthorizedError,
 } from '../lib/sheetsApi';
+import type { SyncState } from './SyncStatusIndicator';
 
 interface SheetSetupViewProps {
   token: string;
@@ -24,6 +25,8 @@ interface SheetSetupViewProps {
   recordCount: number;
   hasExpectedHeaders: boolean;
   isLoading: boolean;
+  lastSyncedAt?: Date | null;
+  syncState?: SyncState;
   onSelectTab: (tab: SheetTabInfo) => void;
   onRefreshData: () => Promise<void>;
   onReconnect: () => Promise<void>;
@@ -39,6 +42,8 @@ export function SheetSetupView({
   recordCount,
   hasExpectedHeaders,
   isLoading,
+  lastSyncedAt,
+  syncState,
   onSelectTab,
   onRefreshData,
   onReconnect,
@@ -126,6 +131,25 @@ export function SheetSetupView({
                   <span className="mx-1.5" aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums text-slate-700">{recordCount}</span>{' '}
                   data tercatat
+                  {lastSyncedAt && (
+                    <>
+                      <span className="mx-1.5" aria-hidden="true">·</span>
+                      {syncState === 'offline'
+                        ? 'Offline'
+                        : syncState === 'error'
+                          ? 'Sinkron terakhir '
+                          : 'Tersinkron '}
+                      <span className="font-mono tabular-nums text-slate-700">
+                        {new Intl.DateTimeFormat('id-ID', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })
+                          .format(lastSyncedAt)
+                          .replace(/\./g, ':')}
+                      </span>
+                    </>
+                  )}
                 </p>
               )}
             </div>

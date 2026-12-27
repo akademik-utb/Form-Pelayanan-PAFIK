@@ -1,4 +1,4 @@
-import { ServiceRecord } from '../types/service';
+import { ServiceRecord, TeamTask } from '../types/service';
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -122,6 +122,103 @@ export function generateTicketId(existingIds: string[], date: Date = new Date())
   }
 
   return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+/**
+ * Generate a human-readable, collision-resistant note ID: NT-YYYYMMDD-NNN
+ */
+export function generateNoteId(existingIds: string[], date: Date = new Date()): string {
+  const prefix = `NT-${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}-`;
+  let maxNum = 0;
+
+  for (const id of existingIds) {
+    if (id.startsWith(prefix)) {
+      const suffix = id.slice(prefix.length);
+      const parsed = parseInt(suffix, 10);
+      if (!Number.isNaN(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+
+  return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+/**
+ * Generate a human-readable, collision-resistant task ID: TG-YYYYMMDD-NNN
+ */
+export function generateTaskId(existingIds: string[], date: Date = new Date()): string {
+  const prefix = `TG-${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}-`;
+  let maxNum = 0;
+
+  for (const id of existingIds) {
+    if (id.startsWith(prefix)) {
+      const suffix = id.slice(prefix.length);
+      const parsed = parseInt(suffix, 10);
+      if (!Number.isNaN(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+
+  return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+/**
+ * Return local date formatted as YYYY-MM-DD for native date inputs.
+ */
+export function getTodayIsoDate(date: Date = new Date()): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+/**
+ * Parse YYYY-MM-DD string safely as local midnight Date.
+ */
+export function parseIsoDateLocal(raw: string): Date | null {
+  if (!raw) return null;
+  const match = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const [, y, m, d] = match;
+  const date = new Date(Number(y), Number(m) - 1, Number(d), 0, 0, 0, 0);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Format YYYY-MM-DD into concise Indonesian display date (e.g. "26 Des 2026").
+ */
+export function formatShortDateID(raw: string): string {
+  const d = parseIsoDateLocal(raw);
+  if (!d) return raw || '—';
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(d);
+}
+
+/**
+ * Check if a task is past its due date and not yet completed.
+ */
+export function isTaskOverdue(task: TeamTask): boolean {
+  if (task.status === 'Selesai') return false;
+  const due = parseIsoDateLocal(task.tanggalSelesai);
+  if (!due) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return due.getTime() < today.getTime();
+}
+
+/**
+ * Check if a task is due within the next N days (inclusive of today) and not yet completed.
+ */
+export function isTaskDueSoon(task: TeamTask, days = 2): boolean {
+  if (task.status === 'Selesai') return false;
+  const due = parseIsoDateLocal(task.tanggalSelesai);
+  if (!due) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = (due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24);
+  return diffDays >= 0 && diffDays <= days;
 }
 
 /**
@@ -266,6 +363,71 @@ export function exportRecordsToCsv(records: ServiceRecord[], filenamePrefix = 'p
         r.catatan,
         r.progress,
         r.waktuSelesai,
+      ]
+        .map(escapeCell)
+        .join(',')
+    ),
+  ];
+
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const now = new Date();
+  const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `${filenamePrefix}-${stamp}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Export team worksheet tasks to downloadable UTF-8 BOM CSV file.
+ */
+export function exportTasksToCsv(
+  tasks: TeamTask[],
+  filenamePrefix = 'lembar-kerja-tim'
+): void {
+  const headers = [
+    'ID Tugas',
+    'Nama Tugas',
+    'Deskripsi',
+    'PIC',
+    'Prioritas',
+    'Tanggal Mulai',
+    'Tanggal Selesai',
+    'Status',
+    'Progress (%)',
+    'Catatan Kerja',
+    'Terakhir Diperbarui',
+  ];
+
+  const escapeCell = (val: string | number) => {
+    const str = String(val ?? '');
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const lines = [
+    headers.map(escapeCell).join(','),
+    ...tasks.map((t) =>
+      [
+        t.idTugas,
+        t.namaTugas,
+        t.deskripsi,
+        t.pic,
+        t.prioritas,
+        t.tanggalMulai,
+        t.tanggalSelesai,
+        t.status,
+        t.progress,
+        t.catatanKerja,
+        t.terakhirDiperbarui,
       ]
         .map(escapeCell)
         .join(',')
